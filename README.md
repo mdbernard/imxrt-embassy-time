@@ -12,7 +12,7 @@ provides the global clock behind `embassy_time::Instant`, `Timer`, and
 
 ```toml
 [dependencies]
-imxrt-embassy-time = { path = "../imxrt-embassy-time" }
+imxrt-embassy-time = "0.1"
 teensy4-bsp = { version = "0.6", features = ["rt"] }
 teensy4-panic = "0.3"
 cortex-m-rt = "0.7" # needed by #[embassy_executor::main]
@@ -59,6 +59,15 @@ clock gates, and pass `imxrt_ral::gpt::GPT1` or `GPT2` along with the
 frequency of its peripheral clock input. Disable default features to drop
 the `imxrt-hal` dependency.
 
+The driver also needs a [`critical-section`](https://docs.rs/critical-section)
+implementation, which `teensy4-bsp` normally provides. Without one, linking
+fails with an undefined `_critical_section_1_0_acquire` symbol. On a
+single-core chip, `cortex-m` can supply it:
+
+```toml
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
+```
+
 The driver is written for i.MX RT10xx. It also builds for RT11xx, where the
 GPT has the same registers, but that combination is untested.
 
@@ -66,7 +75,15 @@ GPT has the same registers, but that combination is untested.
 
 **Tick rate.** Defaults to 1 MHz. Pick another with a `tick-hz-*` feature on
 `embassy-time`. The input clock divided by the tick rate must be a whole
-number from 1 to 4096.
+number from 1 to 4096. Any other combination panics in `init()`.
+
+`teensy4-bsp` runs that clock at 1 MHz, which allows these rates: 1, 2, 4,
+8, 10, 20, 40, and 100 kHz, and 1 MHz. For example, `tick-hz-10_000` works
+and `tick-hz-32_768` does not.
+
+Keep the input clock at the same frequency after `init()`. On i.MX RT10xx
+the PIT shares this clock, so changing it for the PIT also changes the
+speed of `embassy-time`.
 
 **Timer queue.** By default the queue lives inside `embassy-executor` tasks.
 For any other executor, enable a `generic-queue-*` feature on `embassy-time`.
@@ -77,15 +94,17 @@ For any other executor, enable a `generic-queue-*` feature on `embassy-time`.
 | `custom-interrupt` | off | Don't define the `GPT1` and `GPT2` handlers. Call `imxrt_embassy_time::on_interrupt()` from your own handler. |
 
 Enable `custom-interrupt` if you need the other GPT's interrupt for
-something else.
+something else. `init()` still unmasks the interrupt of the GPT it uses.
 
 ## How it works
 
 The GPT counts freely in 32 bits. Interrupts at the halfway point and at
 rollover advance a software count of half periods, which extends the
-counter to 64 bits. Reading the time takes no lock. A second compare
-channel fires at the next deadline. Deadlines more than half a period away
-(about 35 minutes at 1 MHz) are re-evaluated at each half-period interrupt.
+counter to 64 bits. Reading the time takes no lock. Each of these
+interrupts must be serviced within half a period (about 35 minutes at
+1 MHz) to keep the clock accurate. A second compare channel fires at the
+next deadline. Deadlines more than half a period away are re-evaluated at
+each half-period interrupt.
 
 ## Testing
 
@@ -110,12 +129,16 @@ Then:
 cd examples/teensy4
 cargo selftest                      # GPT1 at 1 MHz
 cargo selftest -F gpt2,slow-tick    # GPT2 at 100 kHz
-cargo blinky
+cargo blinky                        # runs until you press Ctrl-C
 ```
 
 Press the Teensy's button for the first flash. After that the runner reboots
-the board into the bootloader over USB. `scripts/teensy.py drift 30`
-compares the board clock against the host clock.
+the board into the bootloader over USB. To compare the board clock against
+the host clock for 30 seconds, run this from `examples/teensy4`:
+
+```sh
+../../scripts/teensy.py drift 30
+```
 
 A hardware rollover takes 71 minutes at 1 MHz, so rollover handling is
 covered by the host tests only.

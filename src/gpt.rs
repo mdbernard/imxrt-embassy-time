@@ -143,6 +143,12 @@ impl Instance for imxrt_hal::gpt::Gpt {}
 /// it down to the `embassy-time` tick rate, which defaults to 1 MHz.
 ///
 /// The GPT's clock gates must already be enabled. `teensy4-bsp` does this.
+/// Keep the input clock at `perclk_hz` afterward, or time will run at the
+/// wrong speed. On i.MX RT10xx the PIT shares `PERCLK` with the GPT.
+///
+/// This resets the GPT, discarding any configuration applied to it
+/// earlier. It then unmasks the GPT's interrupt in the NVIC, even when the
+/// `custom-interrupt` feature is enabled.
 ///
 /// # Panics
 ///

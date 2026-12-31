@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 description = "embassy-time driver for NXP i.MX RT microcontrollers, using a GPT peripheral"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/mdbernard/imxrt-embassy-time"
 readme = "README.md"
 keywords = ["imxrt", "embassy", "teensy", "embedded", "no-std"]
 categories = ["embedded", "no-std", "hardware-support", "asynchronous"]

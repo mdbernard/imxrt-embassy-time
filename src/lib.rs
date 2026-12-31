@@ -18,6 +18,9 @@
 //!
 //! Without a BSP, enable your chip's `imxrt-ral` feature (and `rt`), turn
 //! on the GPT clock gates, and pass an `imxrt_ral::gpt::GPT1` or `GPT2`.
+//! You also need to provide a `critical-section` implementation, which
+//! `teensy4-bsp` normally does. On a single-core chip, enable the
+//! `critical-section-single-core` feature of `cortex-m`.
 //!
 //! # Tick rate
 //!
@@ -26,11 +29,25 @@
 //! in your application. The input clock must be an integer multiple of the
 //! tick rate, at most 4096 times faster.
 //!
+//! `teensy4-bsp` runs the input clock at 1 MHz, which allows these rates:
+//! 1, 2, 4, 8, 10, 20, 40, and 100 kHz, and 1 MHz.
+//!
+//! # Timer queue
+//!
+//! By default the timer queue lives inside `embassy-executor` tasks. To
+//! await timers from any other executor, enable a `generic-queue-*`
+//! feature on `embassy-time`.
+//!
 //! # Interrupts
 //!
 //! By default this crate defines the `GPT1` and `GPT2` interrupt handlers,
 //! so either timer works without configuration. [`init`] unmasks the
-//! interrupt of the timer it is given. Interrupts must be globally enabled.
+//! interrupt of the timer it is given, even with `custom-interrupt`.
+//! Interrupts must be globally enabled.
+//!
+//! The timer raises an interrupt every 2<sup>31</sup> ticks (about 35
+//! minutes at 1 MHz) to extend the counter. Each one must be serviced
+//! before the next is due to keep the clock accurate.
 //!
 //! To use the other GPT's interrupt yourself, or to run under a framework
 //! that owns the vector table, enable the `custom-interrupt` feature and
