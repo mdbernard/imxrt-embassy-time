@@ -1,0 +1,33 @@
+[package]
+name = "teensy4-examples"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[features]
+# Run the driver on GPT2 instead of GPT1.
+gpt2 = []
+# Run at 100 kHz instead of 1 MHz, exercising the prescaler.
+slow-tick = ["embassy-time/tick-hz-100_000"]
+
+[dependencies]
+imxrt-embassy-time = { path = "../.." }
+teensy4-bsp = { version = "0.6", features = ["rt"] }
+cortex-m = "0.7.6"
+cortex-m-rt = "0.7"
+critical-section = "1.2"
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread"] }
+embassy-time = "0.5"
+embassy-futures = "0.1.2"
+static_cell = "2.1"
+usb-device = "0.3"
+usbd-serial = "0.2"
+
+[profile.release]
+opt-level = "s"
+debug = 2
+
+[profile.dev]
+opt-level = 1

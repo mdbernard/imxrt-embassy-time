@@ -1,0 +1,27 @@
+name: CI
+on: [push, pull_request]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add thumbv7em-none-eabihf
+      - run: cargo fmt --check
+      - run: cargo test
+      - run: cargo clippy --all-targets -- -D warnings
+      - name: Target builds
+        run: |
+          t="--target thumbv7em-none-eabihf"
+          cargo clippy $t -F imxrt-ral/imxrt1062 -- -D warnings
+          cargo clippy $t -F imxrt-ral/imxrt1062,custom-interrupt -- -D warnings
+          cargo clippy $t --no-default-features -F imxrt-ral/imxrt1062 -- -D warnings
+          cargo check $t -F imxrt-ral/imxrt1011
+          cargo check $t -F imxrt-ral/imxrt1176_cm7
+          RUSTDOCFLAGS="-D warnings" cargo doc --no-deps $t -F imxrt-ral/imxrt1062
+      - name: Examples
+        working-directory: examples/teensy4
+        run: |
+          cargo fmt --check
+          cargo build --release
+          cargo build --release -F gpt2,slow-tick

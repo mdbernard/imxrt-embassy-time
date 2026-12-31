@@ -1,0 +1,38 @@
+[package]
+name = "imxrt-embassy-time"
+version = "0.1.0"
+edition = "2024"
+description = "embassy-time driver for NXP i.MX RT microcontrollers, using a GPT peripheral"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+keywords = ["imxrt", "embassy", "teensy", "embedded", "no-std"]
+categories = ["embedded", "no-std", "hardware-support", "asynchronous"]
+exclude = ["examples/", "scripts/", ".github/"]
+
+[workspace]
+exclude = ["examples/teensy4"]
+
+[features]
+default = ["hal"]
+# Accept `imxrt_hal::gpt::Gpt`, the type `teensy4-bsp` hands out.
+hal = ["dep:imxrt-hal"]
+# Do not define the GPT1 and GPT2 interrupt handlers. The application must
+# call `on_interrupt()` from the handler of the GPT it passed to `init()`.
+custom-interrupt = []
+
+[target.'cfg(all(target_arch = "arm", target_os = "none"))'.dependencies]
+embassy-time-driver = "0.2.2"
+embassy-time-queue-utils = "0.3"
+critical-section = "1.2"
+cortex-m = "0.7.6"
+# The application selects the chip through an `imxrt-ral` feature.
+imxrt-ral = "0.6"
+imxrt-hal = { version = "0.6", optional = true }
+
+[dev-dependencies]
+embassy-time-queue-utils = "0.3"
+
+[package.metadata.docs.rs]
+default-target = "thumbv7em-none-eabihf"
+targets = []
+features = ["imxrt-ral/imxrt1062"]

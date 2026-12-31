@@ -1,0 +1,13 @@
+[build]
+target = "thumbv7em-none-eabihf"
+
+[target.thumbv7em-none-eabihf]
+rustflags = ["-C", "link-arg=-Tt4link.x"]
+runner = "../../scripts/teensy.py run"
+
+[env]
+TEENSY4_STACK_SIZE = "32k"
+
+[alias]
+selftest = "run --release --bin selftest"
+blinky = "run --release --bin blinky"
