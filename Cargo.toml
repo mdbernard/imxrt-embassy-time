@@ -23,7 +23,7 @@ custom-interrupt = []
 
 [target.'cfg(all(target_arch = "arm", target_os = "none"))'.dependencies]
 embassy-time-driver = "0.2.2"
-embassy-time-queue-utils = "0.3"
+embassy-time-queue-utils = "0.3.1"
 critical-section = "1.2"
 cortex-m = "0.7.6"
 # The application selects the chip through an `imxrt-ral` feature.
@@ -31,7 +31,8 @@ imxrt-ral = "0.6"
 imxrt-hal = { version = "0.6", optional = true }
 
 [dev-dependencies]
-embassy-time-queue-utils = "0.3"
+embassy-time-queue-utils = "0.3.1"
+proptest = { version = "1.11", default-features = false, features = ["std"] }
 
 [package.metadata.docs.rs]
 default-target = "thumbv7em-none-eabihf"

@@ -5,12 +5,18 @@
 //! even if the time driver under test never fires. Output is retained and
 //! replayed whenever a host opens the port.
 //!
-//! Commands, one byte each:
+//! Commands, each prefixed with the byte 0x02:
 //! - `r`: replay all output
 //! - `t`: print the current time in microseconds
+//! - `s`: print the status counters set by the running test
 //! - `b`: reboot into the bootloader
+//!
+//! The prefix matters because a freshly opened Linux tty echoes output
+//! back to the board until the host turns echo off.
 
 #![no_std]
+
+pub mod harness;
 
 use core::cell::RefCell;
 use core::fmt::{self, Write};
@@ -20,6 +26,7 @@ use cortex_m::peripheral::NVIC;
 use critical_section::Mutex;
 use static_cell::StaticCell;
 use teensy4_bsp::board::{self, T41Resources};
+use teensy4_bsp::hal::ccm::{clock_gate, perclk_clk};
 use teensy4_bsp::hal::{gpt::Gpt, pit::Pit};
 use teensy4_bsp::ral::{self, Interrupt, interrupt};
 use teensy4_bsp::usbd::{
@@ -44,6 +51,20 @@ pub const GPT_NAME: &str = if cfg!(feature = "gpt2") {
     "GPT1"
 };
 
+/// Interrupt of the GPT the driver uses.
+pub const GPT_IRQ: Interrupt = if cfg!(feature = "gpt2") {
+    Interrupt::GPT2
+} else {
+    Interrupt::GPT1
+};
+
+/// Frequency of the clock feeding the GPT and the PIT in this build.
+pub const PERCLK_HZ: u32 = if cfg!(feature = "fast-tick") {
+    board::IPG_FREQUENCY / 3
+} else {
+    board::PERCLK_FREQUENCY
+};
+
 pub struct Board {
     pub led: board::Led,
     pub pit: Pit,
@@ -51,8 +72,30 @@ pub struct Board {
     pub ticks_before_init: u64,
 }
 
+/// A board whose console is up and whose time driver has yet to start.
+pub struct Prepared {
+    led: board::Led,
+    pit: Pit,
+    gpt: Gpt,
+    pub extras: Option<Extras>,
+}
+
+/// Peripherals that only some tests use.
+pub struct Extras {
+    /// The GPT the driver leaves alone.
+    pub spare_gpt: Gpt,
+    pub ccm: ral::ccm::CCM,
+    pub srtc: teensy4_bsp::hal::snvs::srtc::Disabled,
+    pub snvs_lp_core: teensy4_bsp::hal::snvs::LpCore,
+}
+
 /// Bring up the board, the USB console, and the time driver.
 pub fn setup() -> Board {
+    prepare().start()
+}
+
+/// Bring up the board and the USB console, leaving the time driver off.
+pub fn prepare() -> Prepared {
     let T41Resources {
         mut gpio2,
         pins,
@@ -60,19 +103,131 @@ pub fn setup() -> Board {
         gpt1,
         gpt2,
         pit,
+        mut ccm,
+        srtc,
+        snvs_lp_core,
         ..
     } = board::t41(board::instances());
 
+    if cfg!(feature = "fast-tick") {
+        let gates = clock_gate::PERCLK_CLOCK_GATES;
+        gates.iter().for_each(|g| g.set(&mut ccm, clock_gate::OFF));
+        perclk_clk::set_divider(&mut ccm, 3);
+        perclk_clk::set_selection(&mut ccm, perclk_clk::Selection::Ipg);
+        gates.iter().for_each(|g| g.set(&mut ccm, clock_gate::ON));
+    }
+
     console_start(usb);
 
-    let ticks_before_init = embassy_time::Instant::now().as_ticks();
-    let gpt: Gpt = if cfg!(feature = "gpt2") { gpt2 } else { gpt1 };
-    imxrt_embassy_time::init(gpt, board::PERCLK_FREQUENCY);
-
-    Board {
+    let (gpt, spare_gpt) = if cfg!(feature = "gpt2") {
+        (gpt2, gpt1)
+    } else {
+        (gpt1, gpt2)
+    };
+    Prepared {
         led: board::led(&mut gpio2, pins.p13),
         pit,
-        ticks_before_init,
+        gpt,
+        extras: Some(Extras {
+            spare_gpt,
+            ccm,
+            srtc,
+            snvs_lp_core,
+        }),
+    }
+}
+
+impl Prepared {
+    /// Start the time driver.
+    pub fn start(self) -> Board {
+        #[allow(unused_mut)]
+        let Prepared {
+            led, pit, mut gpt, ..
+        } = self;
+        let ticks_before_init = embassy_time::Instant::now().as_ticks();
+
+        if cfg!(feature = "dirty-gpt") {
+            use teensy4_bsp::hal::gpt::{ClockSource, Mode, OutputCompareRegister::*};
+            // Restart mode with a short period, every interrupt enabled,
+            // and flags already raised.
+            gpt.set_clock_source(ClockSource::HighFrequencyReferenceClock);
+            gpt.set_divider(7);
+            gpt.set_mode(Mode::Restart);
+            gpt.set_wait_mode_enable(false);
+            for ocr in [OCR1, OCR2, OCR3] {
+                gpt.set_output_compare_count(ocr, 20);
+                gpt.set_output_interrupt_on_compare(ocr, true);
+            }
+            gpt.set_rollover_interrupt_enable(true);
+            gpt.enable();
+            let mut spins = 0u32;
+            while !gpt.is_elapsed(OCR1) {
+                spins += 1;
+                assert!(spins < 10_000_000, "stale GPT setup never fired");
+            }
+        }
+
+        #[cfg(feature = "raw-gpt")]
+        {
+            let _ = gpt;
+            // SAFETY: the only other handle to this GPT is never used again.
+            unsafe {
+                if cfg!(feature = "gpt2") {
+                    imxrt_embassy_time::init(ral::gpt::GPT2::instance(), PERCLK_HZ);
+                } else {
+                    imxrt_embassy_time::init(ral::gpt::GPT1::instance(), PERCLK_HZ);
+                }
+            }
+        }
+        #[cfg(not(feature = "raw-gpt"))]
+        imxrt_embassy_time::init(gpt, PERCLK_HZ);
+
+        Board {
+            led,
+            pit,
+            ticks_before_init,
+        }
+    }
+}
+
+/// Registers of the GPT the driver uses, for inspecting its state.
+pub fn gpt_regs() -> &'static ral::gpt::RegisterBlock {
+    let regs = if cfg!(feature = "gpt2") {
+        ral::gpt::GPT2
+    } else {
+        ral::gpt::GPT1
+    };
+    // SAFETY: both constants are valid GPT register blocks.
+    unsafe { &*regs }
+}
+
+static GPT_INTERRUPTS: AtomicU32 = AtomicU32::new(0);
+
+/// Number of GPT interrupts handled so far. Only counted with the
+/// `custom-interrupt` feature.
+pub fn gpt_interrupts() -> Option<u32> {
+    cfg!(feature = "custom-interrupt").then(|| GPT_INTERRUPTS.load(Ordering::Relaxed))
+}
+
+#[cfg(feature = "custom-interrupt")]
+mod handlers {
+    use super::*;
+
+    fn handle() {
+        GPT_INTERRUPTS.fetch_add(1, Ordering::Relaxed);
+        imxrt_embassy_time::on_interrupt();
+    }
+
+    #[cfg(not(feature = "gpt2"))]
+    #[cortex_m_rt::interrupt]
+    fn GPT1() {
+        handle();
+    }
+
+    #[cfg(feature = "gpt2")]
+    #[cortex_m_rt::interrupt]
+    fn GPT2() {
+        handle();
     }
 }
 
@@ -82,6 +237,7 @@ macro_rules! println {
 }
 
 const LOG_SIZE: usize = 8192;
+const COMMAND_PREFIX: u8 = 0x02;
 
 struct Log {
     buf: [u8; LOG_SIZE],
@@ -128,6 +284,10 @@ pub fn arm_watchdog(ms: u32) {
     DEADLINE_MS.store(UPTIME_MS.load(Ordering::Relaxed) + ms, Ordering::Relaxed);
 }
 
+/// Counters reported by the `s` command. Long tests update these to show
+/// progress without filling the log.
+pub static STATUS: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
+
 pub fn disarm_watchdog() {
     DEADLINE_MS.store(0, Ordering::Relaxed);
 }
@@ -138,6 +298,7 @@ struct Console {
     configured: bool,
     dtr: bool,
     streaming: bool,
+    prefixed: bool,
 }
 
 // SAFETY: the console is only touched inside critical sections, and after
@@ -179,6 +340,7 @@ fn console_start(usb: Instances<1>) {
             configured: false,
             dtr: false,
             streaming: false,
+            prefixed: false,
         });
     });
     CONSOLE_UP.store(true, Ordering::Relaxed);
@@ -235,6 +397,7 @@ impl Console {
         let dtr = self.serial.dtr();
         if dtr != self.dtr {
             self.streaming = dtr;
+            self.prefixed = false;
             replay();
         }
         self.dtr = dtr;
@@ -242,6 +405,9 @@ impl Console {
         let mut input = [0u8; 16];
         if let Ok(n) = self.serial.read(&mut input) {
             for &byte in &input[..n] {
+                if !core::mem::replace(&mut self.prefixed, byte == COMMAND_PREFIX) {
+                    continue;
+                }
                 match byte {
                     b'r' => {
                         self.streaming = true;
@@ -255,6 +421,12 @@ impl Console {
                             "TIME {}\r\n",
                             embassy_time::Instant::now().as_micros()
                         );
+                        let _ = self.serial.write(&line.buf[..line.len]);
+                    }
+                    b's' => {
+                        let mut line = Line::default();
+                        let [a, b, c, d] = STATUS.each_ref().map(|v| v.load(Ordering::Relaxed));
+                        let _ = write!(line, "STATUS {a} {b} {c} {d}\r\n");
                         let _ = self.serial.write(&line.buf[..line.len]);
                     }
                     _ => {}
@@ -281,14 +453,14 @@ fn replay() {
 }
 
 struct Line {
-    buf: [u8; 32],
+    buf: [u8; 64],
     len: usize,
 }
 
 impl Default for Line {
     fn default() -> Self {
         Self {
-            buf: [0; 32],
+            buf: [0; 64],
             len: 0,
         }
     }

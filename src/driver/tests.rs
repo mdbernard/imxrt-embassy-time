@@ -30,6 +30,33 @@ struct FakeHw {
     boundary_flag: Cell<bool>,
     /// Ticks that elapse right after the next `arm`.
     slip_on_arm: Cell<u64>,
+    /// Ticks that elapse right after the next `clear_status`.
+    slip_on_clear: Cell<u64>,
+    /// Random delays inserted after hardware accesses.
+    jitter: Cell<Option<Jitter>>,
+}
+
+/// Lets a few ticks pass after some hardware accesses, for a limited
+/// number of accesses so that retry loops still terminate.
+#[derive(Clone, Copy)]
+struct Jitter {
+    seed: u64,
+    max: u64,
+    budget: u32,
+}
+
+impl Jitter {
+    fn next(&mut self) -> u64 {
+        // xorshift64
+        self.seed ^= self.seed << 13;
+        self.seed ^= self.seed >> 7;
+        self.seed ^= self.seed << 17;
+        if self.seed.is_multiple_of(3) {
+            0
+        } else {
+            (self.seed >> 8) % (self.max + 1)
+        }
+    }
 }
 
 /// Whether advancing `delta` ticks from `from` lands on `target`.
@@ -49,6 +76,17 @@ impl FakeHw {
             self.alarm_flag.set(true);
         }
         self.time.set(from + delta);
+    }
+
+    fn slip(&self) {
+        if let Some(mut jitter) = self.jitter.get()
+            && jitter.budget > 0
+        {
+            jitter.budget -= 1;
+            let delta = jitter.next();
+            self.jitter.set(Some(jitter));
+            self.advance(delta);
+        }
     }
 
     fn pending(&self) -> bool {
@@ -72,20 +110,26 @@ impl FakeHw {
 
 impl Hardware for FakeHw {
     fn counter(&self) -> u32 {
-        self.time.get() as u32
+        let counter = self.time.get() as u32;
+        self.slip();
+        counter
     }
     fn clear_status(&self) {
         self.alarm_flag.set(false);
         self.boundary_flag.set(false);
+        self.advance(self.slip_on_clear.take());
+        self.slip();
     }
     fn arm(&self, compare: u32) {
         self.compare.set(compare);
         self.alarm_flag.set(false);
         self.armed.set(true);
         self.advance(self.slip_on_arm.take());
+        self.slip();
     }
     fn disarm(&self) {
         self.armed.set(false);
+        self.slip();
     }
 }
 
@@ -173,6 +217,8 @@ fn divider_requires_exact_ratio_in_range() {
     assert_eq!(divider(1_000_000, 2_000_000), None);
     assert_eq!(divider(0, 1_000_000), None);
     assert_eq!(divider(1_000_000, 0), None);
+    assert_eq!(divider(u32::MAX, u32::MAX as u64), Some(1));
+    assert_eq!(divider(u32::MAX, u64::MAX), None);
 }
 
 #[test]
@@ -193,6 +239,14 @@ fn extend_tolerates_a_stale_period() {
             assert_eq!(extend(period - 1, t as u32), t);
         }
     }
+}
+
+#[test]
+fn extend_reaches_the_end_of_the_range() {
+    let t = (u32::MAX as u64) << 31;
+    assert_eq!(extend(u32::MAX, t as u32), t);
+    assert_eq!(extend(u32::MAX - 1, t as u32), t);
+    assert_eq!(extend(u32::MAX, (t + HALF - 1) as u32), t + HALF - 1);
 }
 
 #[test]
@@ -314,7 +368,7 @@ fn spurious_interrupt_changes_nothing() {
 }
 
 #[test]
-fn never_leaves_alarm_disarmed() {
+fn far_future_deadline_keeps_alarm_disarmed() {
     let mut sim = Sim::new();
     let probe = Probe::new();
     sim.schedule(u64::MAX, &probe);
@@ -322,3 +376,37 @@ fn never_leaves_alarm_disarmed() {
     sim.run_until(3 * WRAP);
     assert_eq!(probe.wakes(), 0);
 }
+
+#[test]
+fn boundary_crossed_during_handler_is_not_lost() {
+    // The boundary passes right after the handler clears the status, so
+    // the flag stays set and a second interrupt follows.
+    let mut sim = Sim::new();
+    sim.run_until(HALF - 1);
+    let probe = Probe::new();
+    sim.schedule(HALF + HALF / 2, &probe);
+    sim.hw.slip_on_clear.set(2);
+    sim.alarms.on_interrupt(&sim.clock, &sim.hw);
+    assert!(sim.hw.pending());
+    sim.service();
+    assert_eq!(sim.clock.period.load(Ordering::Relaxed), 1);
+    sim.run_until(HALF + HALF / 2);
+    assert_eq!(probe.wakes(), 1);
+}
+
+#[test]
+fn stale_alarm_is_replaced_by_earlier_one() {
+    let mut sim = Sim::new();
+    let (late, early) = (Probe::new(), Probe::new());
+    sim.schedule(1000, &late);
+    sim.schedule(100, &early);
+    assert_eq!(sim.hw.compare.get(), 100);
+    // A later deadline leaves the armed alarm alone.
+    sim.schedule(2000, &Probe::new());
+    assert_eq!(sim.hw.compare.get(), 100);
+    sim.run_until(100);
+    assert_eq!(early.wakes(), 1);
+    assert_eq!(sim.hw.compare.get(), 1000);
+}
+
+mod properties;

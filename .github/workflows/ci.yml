@@ -25,3 +25,6 @@ jobs:
           cargo fmt --check
           cargo build --release
           cargo build --release -F gpt2,slow-tick
+          cargo build --release -F fast-tick,custom-interrupt
+          cargo build --release -F khz-tick,generic-queue
+          cargo build --release -F gpt2,custom-interrupt,raw-gpt,dirty-gpt

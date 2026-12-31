@@ -11,3 +11,7 @@ TEENSY4_STACK_SIZE = "32k"
 [alias]
 selftest = "run --release --bin selftest"
 blinky = "run --release --bin blinky"
+waitmode = "run --release --bin waitmode"
+rollover = "run --release --bin rollover -F fast-tick,custom-interrupt"
+stress = "run --release --bin stress"
+soak = "run --release --bin soak"

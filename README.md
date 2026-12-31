@@ -109,7 +109,7 @@ each half-period interrupt.
 ## Testing
 
 Host tests run the timekeeping logic against a simulated counter, including
-rollover:
+rollover and randomized workloads. Set `PROPTEST_CASES` to run more cases.
 
 ```sh
 cargo test
@@ -140,8 +140,30 @@ the host clock for 30 seconds, run this from `examples/teensy4`:
 ../../scripts/teensy.py drift 30
 ```
 
-A hardware rollover takes 71 minutes at 1 MHz, so rollover handling is
-covered by the host tests only.
+More tests, from the same directory:
+
+```sh
+cargo waitmode                      # keep time in the chip's wait mode, ~10 s
+cargo rollover                      # six counter boundaries at 50 MHz, ~4.5 min
+cargo stress                        # millions of short deadlines
+cargo soak                          # ten hours of randomized load
+```
+
+If the board ever fails to wake during `waitmode`, press its button to
+recover.
+
+Set `STRESS_COUNT` or `SOAK_SECS` when building to change their length.
+`examples/teensy4/Cargo.toml` lists the other build options.
+
+To run everything in sequence and save the logs under `target/suite`, use
+this from the repository root. Hardware tests run from shortest to longest.
+
+```sh
+scripts/suite.py                    # about 11 hours, mostly the soak
+scripts/suite.py --quick            # about 15 minutes
+scripts/suite.py hardware           # skip the host tests
+scripts/suite.py matrix stress      # only some stages
+```
 
 ## License
 

@@ -11,6 +11,18 @@ publish = false
 gpt2 = []
 # Run at 100 kHz instead of 1 MHz, exercising the prescaler.
 slow-tick = ["embassy-time/tick-hz-100_000"]
+# Run at 1 kHz, the slowest rate the BSP's 1 MHz clock allows.
+khz-tick = ["embassy-time/tick-hz-1_000"]
+# Run PERCLK and the driver at 50 MHz, so the counter wraps every 86 s.
+fast-tick = ["embassy-time/tick-hz-50_000_000"]
+# Define the GPT interrupt handlers here and count their calls.
+custom-interrupt = ["imxrt-embassy-time/custom-interrupt"]
+# Use the smallest generic timer queue.
+generic-queue = ["embassy-time/generic-queue-8"]
+# Pass the raw `imxrt_ral` instance to `init`.
+raw-gpt = []
+# Leave the GPT running with stale settings before `init`.
+dirty-gpt = []
 
 [dependencies]
 imxrt-embassy-time = { path = "../.." }

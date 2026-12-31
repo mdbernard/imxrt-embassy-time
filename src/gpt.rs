@@ -22,6 +22,13 @@ const ROLLOVER_BIT: u32 = gpt::SR::ROV::mask;
 const ALL_STATUS: u32 = 0x3f;
 const BASE_INTERRUPTS: u32 = HALF_BIT | ROLLOVER_BIT;
 
+/// Compare register value that raises an interrupt as the counter reaches
+/// `count`. The GPT signals a match on the tick after the counter equals
+/// the compare value.
+const fn compare_for(count: u32) -> u32 {
+    count.wrapping_sub(1)
+}
+
 struct Gpt(&'static gpt::RegisterBlock);
 
 impl Hardware for Gpt {
@@ -36,7 +43,7 @@ impl Hardware for Gpt {
     }
 
     fn arm(&self, compare: u32) {
-        self.0.OCR[ALARM].write(compare);
+        self.0.OCR[ALARM].write(compare_for(compare));
         self.0.SR.write(ALARM_BIT);
         self.0.IR.write(BASE_INTERRUPTS | ALARM_BIT);
     }
@@ -210,7 +217,7 @@ fn start(regs: &gpt::RegisterBlock, divider: u32) {
     regs.CR.write(config);
     regs.PR.write(divider - 1);
     regs.OCR[ALARM].write(u32::MAX);
-    regs.OCR[HALF].write(HALF_PERIOD);
+    regs.OCR[HALF].write(compare_for(HALF_PERIOD));
     regs.SR.write(ALL_STATUS);
     regs.IR.write(BASE_INTERRUPTS);
     regs.CR.write(config | CR::EN::mask);
