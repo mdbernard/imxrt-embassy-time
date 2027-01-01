@@ -154,7 +154,7 @@ class Suite:
         print(f"Logs in {self.dir}")
         sys.exit(0 if all(ok for _, ok, _ in self.results) else 1)
 
-    # On-target tests
+    # Hardware-in-the-loop tests
 
     def build(self, binary, features, profile, env):
         cmd = ["cargo", "build", "--bin", binary, "--message-format=json-render-diagnostics"]

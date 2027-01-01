@@ -12,7 +12,7 @@ Teensy 4.1.
 
 ```text
 crates/            published crates, each versioned separately
-examples/teensy4/  examples and on-target tests for the Teensy 4
+examples/teensy4/  examples and hardware-in-the-loop tests for the Teensy 4
 scripts/           flashing, console, and test suite tools
 ```
 
@@ -25,7 +25,7 @@ the microcontroller.
 cargo test --workspace
 ```
 
-## On-target testing
+## Hardware-in-the-loop testing
 
 You need a Teensy 4.1, `teensy_loader_cli`, `llvm-objcopy`, and Python 3 on
 Linux. Install the udev rules once:

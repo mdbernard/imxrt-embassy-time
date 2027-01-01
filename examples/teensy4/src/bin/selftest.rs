@@ -1,4 +1,4 @@
-//! On-target tests for `imxrt-embassy-time`. Results go to USB serial.
+//! Hardware-in-the-loop tests for `imxrt-embassy-time`. Results go to USB serial.
 //! The LED blinks slowly on success and quickly on failure.
 
 #![no_std]

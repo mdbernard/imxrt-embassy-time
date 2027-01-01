@@ -115,8 +115,8 @@ rollover and randomized workloads. Set `PROPTEST_CASES` to run more cases.
 cargo test -p imxrt-embassy-time
 ```
 
-On-target tests run on a Teensy 4.1. See the
-[repository README](https://github.com/mdbernard/imxrt-async#on-target-testing)
+Hardware-in-the-loop tests run on a Teensy 4.1. See the
+[repository README](https://github.com/mdbernard/imxrt-async#hardware-in-the-loop-testing)
 for setup, then run these from the repository root:
 
 ```sh

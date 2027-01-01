@@ -1,4 +1,4 @@
-//! Helpers shared by the on-target tests.
+//! Helpers shared by the hardware-in-the-loop tests.
 
 use core::cell::RefCell;
 use core::fmt;
