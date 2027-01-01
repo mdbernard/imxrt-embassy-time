@@ -25,7 +25,7 @@ raw-gpt = []
 dirty-gpt = []
 
 [dependencies]
-imxrt-embassy-time = { path = "../.." }
+imxrt-embassy-time = { path = "../../crates/imxrt-embassy-time" }
 teensy4-bsp = { version = "0.6", features = ["rt"] }
 cortex-m = "0.7.6"
 cortex-m-rt = "0.7"

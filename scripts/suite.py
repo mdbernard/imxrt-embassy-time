@@ -32,6 +32,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXAMPLES = os.path.join(ROOT, "examples", "teensy4")
 TEENSY = os.path.join(ROOT, "scripts", "teensy.py")
 TARGET = "thumbv7em-none-eabihf"
+CRATE = "imxrt-embassy-time"
 HARDWARE = ["matrix", "stress", "rollover", "soak"]
 STAGES = ["host", *HARDWARE]
 
@@ -69,6 +70,10 @@ def duration(secs):
     if secs < 5400:
         return f"{secs / 60:.0f} min"
     return f"{secs / 3600:.1f} h"
+
+
+def find_package(meta):
+    return next(p for p in meta["packages"] if p["name"] == CRATE)
 
 
 class Suite:
@@ -214,10 +219,10 @@ class Suite:
 
     def host(self):
         cases = "512" if self.args.quick else "5000"
-        self.step("host tests", lambda: self.run(["cargo", "test"], env={"PROPTEST_CASES": cases}))
+        self.step("host tests", lambda: self.run(["cargo", "test", "--workspace"], env={"PROPTEST_CASES": cases}))
         if shutil.which("cargo-mutants") and not self.args.quick:
             self.step("mutation tests", lambda: self.run(
-                ["cargo", "mutants", "--no-shuffle", "-f", "src/driver.rs"]))
+                ["cargo", "mutants", "-p", CRATE, "--no-shuffle", "-f", f"crates/{CRATE}/src/driver.rs"]))
         elif not self.args.quick:
             print("\nskipping mutation tests: cargo install cargo-mutants")
         self.step("package check", self.package)
@@ -225,11 +230,11 @@ class Suite:
 
     def package(self):
         """Build the README example against the packaged crate."""
-        if not self.run(["cargo", "package", "--allow-dirty", "--no-verify"]):
+        if not self.run(["cargo", "package", "-p", CRATE, "--allow-dirty", "--no-verify"]):
             return False
         meta = json.loads(subprocess.check_output(
             ["cargo", "metadata", "--no-deps", "--format-version=1"], cwd=ROOT))
-        pkg = meta["packages"][0]
+        pkg = find_package(meta)
         stem = f"{pkg['name']}-{pkg['version']}"
         with tempfile.TemporaryDirectory() as tmp:
             with tarfile.open(os.path.join(meta["target_directory"], "package", stem + ".crate")) as tar:
@@ -255,12 +260,12 @@ class Suite:
     def minimal(self):
         """Build against the oldest direct dependencies the manifest allows."""
         with tempfile.TemporaryDirectory() as tmp:
-            for item in ("Cargo.toml", "Cargo.lock", "README.md"):
+            for item in ("Cargo.toml", "Cargo.lock"):
                 shutil.copy(os.path.join(ROOT, item), tmp)
-            shutil.copytree(os.path.join(ROOT, "src"), os.path.join(tmp, "src"))
+            shutil.copytree(os.path.join(ROOT, "crates"), os.path.join(tmp, "crates"))
             meta = json.loads(subprocess.check_output(
                 ["cargo", "metadata", "--no-deps", "--format-version=1"], cwd=tmp))
-            for dep in meta["packages"][0]["dependencies"]:
+            for dep in find_package(meta)["dependencies"]:
                 if dep["kind"] is not None:
                     continue
                 version = dep["req"].lstrip("^")
@@ -268,7 +273,7 @@ class Suite:
                 cmd = ["cargo", "update", "-p", dep["name"], "--precise", version]
                 if not self.run(cmd, cwd=tmp):  # Another crate may need a newer one.
                     self.say(f"could not pin {dep['name']} to {version}")
-            return self.run(["cargo", "check", "--target", TARGET, "-F", "imxrt-ral/imxrt1062"], cwd=tmp)
+            return self.run(["cargo", "check", "-p", CRATE, "--target", TARGET, "-F", "imxrt-ral/imxrt1062"], cwd=tmp)
 
 
 def main():

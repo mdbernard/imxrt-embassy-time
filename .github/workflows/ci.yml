@@ -7,12 +7,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup target add thumbv7em-none-eabihf
-      - run: cargo fmt --check
-      - run: cargo test
-      - run: cargo clippy --all-targets -- -D warnings
-      - name: Target builds
+      - run: cargo fmt --all --check
+      - run: cargo test --workspace
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo package --workspace --no-verify
+      - name: imxrt-embassy-time target builds
         run: |
-          t="--target thumbv7em-none-eabihf"
+          t="--target thumbv7em-none-eabihf -p imxrt-embassy-time"
           cargo clippy $t -F imxrt-ral/imxrt1062 -- -D warnings
           cargo clippy $t -F imxrt-ral/imxrt1062,custom-interrupt -- -D warnings
           cargo clippy $t --no-default-features -F imxrt-ral/imxrt1062 -- -D warnings
